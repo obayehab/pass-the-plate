@@ -1,0 +1,53 @@
+name: CI/CD
+on:
+  push: { branches: [main] }
+  pull_request:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_PASSWORD: postgres, POSTGRES_DB: ptp_simple_test }
+        ports: ["5433:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci && npm test
+        working-directory: backend
+        env: { TEST_DATABASE_URL: "postgres://postgres:postgres@localhost:5433/ptp_simple_test" }
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci && npm test && npm run build
+        working-directory: frontend
+
+  ml:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -r requirements.txt && pytest -q
+        working-directory: ml
+
+  deploy:                       # only on main, only if all tests passed
+    needs: [backend, frontend, ml]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Render deploys
+        run: |
+          curl -fsS -X POST "${{ secrets.RENDER_DEPLOY_HOOK_APP }}"
+          curl -fsS -X POST "${{ secrets.RENDER_DEPLOY_HOOK_ML }}"
+      - name: Smoke test the live site
+        run: |
+          sleep 120
+          curl -fsS --retry 10 --retry-delay 15 "${{ secrets.LIVE_URL }}/api/health"

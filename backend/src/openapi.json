@@ -1,0 +1,13 @@
+{"openapi":"3.0.3","info":{"title":"Pass The Plate API","version":"1.0.0"},
+"paths":{
+"/api/health":{"get":{"summary":"Health check","responses":{"200":{"description":"ok"}}}},
+"/api/auth/register":{"post":{"summary":"Create account","responses":{"201":{"description":"created"}}}},
+"/api/auth/login":{"post":{"summary":"Sign in (sets HTTP-only cookie)","responses":{"200":{"description":"ok"}}}},
+"/api/auth/me":{"get":{"summary":"Current user","responses":{"200":{"description":"user or null"}}}},
+"/api/recipes":{"get":{"summary":"List recipes (q, cuisine, diet, page)","responses":{"200":{"description":"page of recipes"}}},"post":{"summary":"Add recipe with optional image (multipart)","responses":{"201":{"description":"created"}}}},
+"/api/recipes/{id}":{"get":{"summary":"Recipe details with reviews","responses":{"200":{"description":"recipe"}}}},
+"/api/recommend":{"post":{"summary":"Recipes you can cook with your ingredients (ML)","responses":{"200":{"description":"ranked recipes"}}}},
+"/api/favorites":{"get":{"summary":"My favourites","responses":{"200":{"description":"list"}}}},
+"/api/admin/stats":{"get":{"summary":"Dashboard numbers (moderator/admin)","responses":{"200":{"description":"stats"}}}},
+"/api/admin/report":{"post":{"summary":"Start background CSV report (admin)","responses":{"202":{"description":"queued"}}}}
+}}

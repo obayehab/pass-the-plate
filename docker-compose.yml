@@ -1,0 +1,20 @@
+# Run everything with one command:   docker compose up --build     then open http://localhost:8080
+services:
+  db:
+    image: postgres:16-alpine
+    environment: { POSTGRES_PASSWORD: postgres, POSTGRES_DB: ptp }
+    volumes: [dbdata:/var/lib/postgresql/data]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U postgres"], interval: 3s, retries: 20 }
+  ml:
+    build: { context: ., dockerfile: ml/Dockerfile }
+  app:
+    build: .
+    ports: ["8080:4000"]
+    environment:
+      DATABASE_URL: postgres://postgres:postgres@db:5432/ptp
+      ML_URL: http://ml:8001
+      JWT_SECRET: change-me-in-real-life
+      CORS_ORIGINS: http://localhost:8080
+    depends_on: { db: { condition: service_healthy }, ml: { condition: service_started } }
+    volumes: [uploads:/app/backend/uploads]
+volumes: { dbdata: {}, uploads: {} }

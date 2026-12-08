@@ -1,0 +1,18 @@
+# Render blueprint: two free web services (website+API, and the ML service). The database is Neon (free Postgres).
+services:
+  - type: web
+    name: pass-the-plate
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    envVars:
+      - { key: DATABASE_URL, sync: false }      # paste the Neon connection string
+      - { key: DB_SSL, value: "true" }
+      - { key: JWT_SECRET, generateValue: true }
+      - { key: ML_URL, sync: false }            # https://pass-the-plate-ml.onrender.com
+      - { key: CORS_ORIGINS, sync: false }      # https://pass-the-plate.onrender.com
+  - type: web
+    name: pass-the-plate-ml
+    runtime: docker
+    dockerfilePath: ./ml/Dockerfile
+    healthCheckPath: /health
