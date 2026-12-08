@@ -1,20 +1,59 @@
-# Run everything with one command:   docker compose up --build     then open http://localhost:8080
 services:
   db:
     image: postgres:16-alpine
-    environment: { POSTGRES_PASSWORD: postgres, POSTGRES_DB: ptp }
-    volumes: [dbdata:/var/lib/postgresql/data]
-    healthcheck: { test: ["CMD-SHELL", "pg_isready -U postgres"], interval: 3s, retries: 20 }
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ptp-local-password}
+      POSTGRES_DB: ptp
+    volumes:
+      - dbdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d ptp"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
   ml:
-    build: { context: ., dockerfile: ml/Dockerfile }
+    build:
+      context: .
+      dockerfile: ml/Dockerfile
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=5)"]
+      interval: 10s
+      timeout: 8s
+      retries: 30
+      start_period: 90s
+
   app:
     build: .
-    ports: ["8080:4000"]
+    restart: unless-stopped
+    ports:
+      - "${APP_PORT:-8080}:4000"
     environment:
-      DATABASE_URL: postgres://postgres:postgres@db:5432/ptp
+      NODE_ENV: production
+      PORT: 4000
+      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD:-ptp-local-password}@db:5432/ptp
+      DB_SSL: "false"
       ML_URL: http://ml:8001
-      JWT_SECRET: change-me-in-real-life
-      CORS_ORIGINS: http://localhost:8080
-    depends_on: { db: { condition: service_healthy }, ml: { condition: service_started } }
-    volumes: [uploads:/app/backend/uploads]
-volumes: { dbdata: {}, uploads: {} }
+      JWT_SECRET: ${JWT_SECRET:-local-demo-secret-change-this-before-sharing}
+      CORS_ORIGINS: http://localhost:${APP_PORT:-8080}
+      UPLOAD_DIR: /app/backend/uploads
+    depends_on:
+      db:
+        condition: service_healthy
+      ml:
+        condition: service_healthy
+    volumes:
+      - uploads:/app/backend/uploads
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+
+volumes:
+  dbdata:
+  uploads:
