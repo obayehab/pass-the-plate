@@ -51,3 +51,70 @@ jobs:
         working-directory: ml
         env:
           PYTHONPATH: .
+
+  docker-demo:
+    needs: [backend, frontend, ml]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure test secrets
+        run: |
+          cat > .env <<'EOF'
+          POSTGRES_PASSWORD=ci-only-postgres-password
+          JWT_SECRET=ci-only-jwt-secret-at-least-32-characters
+          APP_PORT=8080
+          EOF
+      - name: Build and start the complete stack
+        run: docker compose up --build -d
+      - name: Smoke test website, database, ML, image upload, and CSV report
+        shell: bash
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 240); do
+            if curl -fsS http://localhost:8080/api/health >/dev/null; then
+              break
+            fi
+            if [ "$i" -eq 240 ]; then
+              docker compose ps
+              docker compose logs --no-color
+              exit 1
+            fi
+            sleep 5
+          done
+
+          curl -fsS http://localhost:8080/ | grep -q 'id="root"'
+          curl -fsS http://localhost:8080/api/health | grep -q '"status":"ok"'
+          curl -fsS http://localhost:8080/api/recipes | jq -e '.items | length > 0' >/dev/null
+          curl -fsS http://localhost:8080/api/ingredients?q=tomato | jq -e '.items | length > 0' >/dev/null
+          docker compose exec -T ml python -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8001/health').read().decode())"
+
+          # Authenticate as the seeded demo admin.
+          curl -fsS -c cookies.txt -H 'Content-Type: application/json' \
+            -d '{"email":"admin@passtheplate.app","password":"Admin#12345"}' \
+            http://localhost:8080/api/auth/login >/dev/null
+
+          # Upload a tiny valid PNG and verify that the returned recipe image is served.
+          printf '%s' 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j6ioAAAAASUVORK5CYII=' | base64 -d > tiny.png
+          created=$(curl -fsS -b cookies.txt -F 'title=CI Upload Test Recipe' -F 'cuisine=Test' -F 'diet=Vegetarian' -F 'minutes=5' -F $'ingredients=tomato\nonion' -F $'steps=Mix ingredients\nServe' -F 'image=@tiny.png;type=image/png' http://localhost:8080/api/recipes)
+          recipe_id=$(echo "$created" | jq -r '.id')
+          image_url=$(curl -fsS "http://localhost:8080/api/recipes/$recipe_id" | jq -r '.image')
+          test -n "$image_url" && test "$image_url" != "null"
+          curl -fsS "http://localhost:8080$image_url" -o downloaded.png
+          test -s downloaded.png
+
+          # Queue a report, wait for the background worker, and download the generated CSV.
+          curl -fsS -b cookies.txt -X POST http://localhost:8080/api/admin/report >/dev/null
+          report_url=""
+          for i in $(seq 1 60); do
+            report_url=$(curl -fsS -b cookies.txt http://localhost:8080/api/notifications | jq -r '.items[] | select(.text == "Your report is ready") | .link' | head -n 1 || true)
+            if [ -n "$report_url" ] && [ "$report_url" != "null" ]; then break; fi
+            sleep 2
+          done
+          test -n "$report_url" && test "$report_url" != "null"
+          curl -fsS "http://localhost:8080$report_url" | head -n 1 | grep -q 'title,cuisine,diet,rating,favorites'
+      - name: Show logs if the integration test fails
+        if: failure()
+        run: docker compose logs --no-color
+      - name: Stop the stack
+        if: always()
+        run: docker compose down -v
