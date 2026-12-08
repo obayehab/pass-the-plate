@@ -4,7 +4,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ptp-local-password}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: ptp
     volumes:
       - dbdata:/var/lib/postgresql/data
@@ -34,10 +34,10 @@ services:
     environment:
       NODE_ENV: production
       PORT: 4000
-      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD:-ptp-local-password}@db:5432/ptp
+      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/ptp
       DB_SSL: "false"
       ML_URL: http://ml:8001
-      JWT_SECRET: ${JWT_SECRET:-local-demo-secret-change-this-before-sharing}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
       CORS_ORIGINS: http://localhost:${APP_PORT:-8080}
       UPLOAD_DIR: /app/backend/uploads
     depends_on:
