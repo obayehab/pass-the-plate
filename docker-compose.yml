@@ -38,6 +38,7 @@ services:
       DB_SSL: "false"
       ML_URL: http://ml:8001
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
       CORS_ORIGINS: http://localhost:${APP_PORT:-8080}
       UPLOAD_DIR: /app/backend/uploads
     depends_on:
