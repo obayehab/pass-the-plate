@@ -4,8 +4,9 @@ Tell the site which ingredients you have in your kitchen and it suggests recipes
 6,761 recipes (the whole English part of the dataset; the first 220 have their own photo, about 2,100 more get an "Example photo" only when the title names the same dish (pizza, cheesecake, samosa…); every other recipe shows a "No Food Pic" box), a machine-learning ingredient matcher, accounts with 3 roles, favourites, reviews,
 recipe submission with photo upload, moderation, live notifications and an admin dashboard.
 
-**Live site:** `https://YOUR-APP.onrender.com`  (fill in after deploying, see "Deploy")
-**Repo:** `https://github.com/YOUR-NAME/pass-the-plate`
+**Repository:** https://github.com/obayehab/pass-the-plate
+
+**Demo:** run locally with Docker Compose; optionally expose it temporarily through Cloudflare Tunnel for the project defense.
 
 ## Languages used
 | Language | Where |
@@ -17,10 +18,13 @@ recipe submission with photo upload, moderation, live notifications and an admin
 | CSS | `frontend/src/styles.css` |
 | HTML | `frontend/index.html` |
 
-## Run it on Windows (easiest)
-1. Install and **open Docker Desktop** (wait until it says "running").
-2. In this folder run: `docker compose up --build`
-3. Open http://localhost:8080
+## Run it on Windows (recommended)
+1. Install and open Docker Desktop; wait until Docker says it is running.
+2. Copy `.env.example` to a new file named `.env` in the project root.
+3. Replace `POSTGRES_PASSWORD` and `JWT_SECRET` in `.env` with long random values. Keep `COOKIE_SECURE=false` for local HTTP testing.
+4. Run `docker compose up --build -d` from the project root.
+5. Open http://localhost:8080 and check http://localhost:8080/api/health.
+6. To stop, run `docker compose down`. Do not add `-v` unless you intend to delete the saved database and uploads.
 
 ## Test accounts
 | Role | Email | Password |
@@ -49,7 +53,7 @@ cd backend && npm test      # 30 tests: auth, roles, CRUD, upload, search, finde
 cd frontend && npm test     # 10 tests: components, finder, login errors, route guard
 cd ml && pytest             # 8 tests: matching rules, missing list, diet model
 ```
-GitHub Actions (`.github/workflows/ci.yml`) runs all three on every push. On `main`, if they pass, it calls the Render deploy hooks and smoke-tests `/api/health`.
+GitHub Actions (`.github/workflows/ci.yml`) runs the backend, frontend, and ML tests, then builds the Docker stack and smoke-tests the website, database, ML recommendations, recipe-image upload, and generated CSV report. It does not require Render secrets or paid hosting.
 
 ## How it works
 ```
@@ -107,7 +111,7 @@ The complete app is a single Docker Compose stack. This preserves the features t
 
 **Data and files:** the Docker image includes the recipe dataset, ingredient catalogue, and frontend dish-photo assets. PostgreSQL is persisted in the `dbdata` volume; uploaded recipe images and generated CSV reports are persisted in the `uploads` volume. The Express server serves the built frontend, API, uploads, and WebSocket endpoint on one origin.
 
-**Share a temporary public demo:** once the local stack is healthy, use a Cloudflare Tunnel quick tunnel to expose port 8080. Install `cloudflared`, then run `cloudflared tunnel --url http://localhost:8080`. Keep that terminal open during the presentation and use the HTTPS URL printed by the command. A quick tunnel URL is temporary and changes when restarted; it is not a permanent production deployment. Do not share the demo credentials publicly.
+**Share a temporary public demo:** install `cloudflared`. Before exposing the app, change `COOKIE_SECURE=true` in `.env` and recreate the app container with `docker compose up -d --force-recreate app`. Then run `cloudflared tunnel --url http://localhost:8080`. Keep the terminal open during the presentation and use the HTTPS URL printed by the command. The tunnel URL is temporary and changes when restarted; it is not a permanent production deployment. Do not share the demo credentials publicly.
 
 The old Render blueprint is retained for reference, but it is not part of the recommended defense deployment. GitHub Actions now runs tests only and does not call Render deploy hooks.
 
