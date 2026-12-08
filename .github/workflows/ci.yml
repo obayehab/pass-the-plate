@@ -29,14 +29,20 @@ jobs:
       - run: npm ci && npm test && npm run build
         working-directory: frontend
 
+  
   ml:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - run: pip install -r requirements.txt && pytest -q
+      - run: pip install -r requirements.txt
         working-directory: ml
+      - run: python -m pytest -q
+        working-directory: ml
+        env:
+          PYTHONPATH: .
+
 
   deploy:                       # only on main, only if all tests passed
     needs: [backend, frontend, ml]
