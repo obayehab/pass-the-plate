@@ -62,6 +62,7 @@ jobs:
           cat > .env <<'EOF'
           POSTGRES_PASSWORD=ci-only-postgres-password
           JWT_SECRET=ci-only-jwt-secret-at-least-32-characters
+          COOKIE_SECURE=false
           APP_PORT=8080
           EOF
       - name: Build and start the complete stack
