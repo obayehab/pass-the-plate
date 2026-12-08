@@ -7,7 +7,7 @@ const COOKIE = "token";
 
 function setLoginCookie(res, user) {
   const token = jwt.sign({ id: user.id }, config.jwtSecret, { expiresIn: "7d" });
-  res.cookie(COOKIE, token, { httpOnly: true, sameSite: "lax", secure: config.production, maxAge: 7 * 864e5 });
+  res.cookie(COOKIE, token, { httpOnly: true, sameSite: "lax", secure: process.env.COOKIE_SECURE === "true" || (config.production && process.env.COOKIE_SECURE !== "false"), maxAge: 7 * 864e5 });
 }
 
 // Reads the cookie and puts the user on req.user (or leaves it empty for guests).

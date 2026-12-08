@@ -1,6 +1,7 @@
-name: CI/CD
+name: CI
 on:
-  push: { branches: [main] }
+  push:
+    branches: [main]
   pull_request:
 
 jobs:
@@ -9,33 +10,41 @@ jobs:
     services:
       postgres:
         image: postgres:16
-        env: { POSTGRES_PASSWORD: postgres, POSTGRES_DB: ptp_simple_test }
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: ptp_simple_test
         ports: ["5433:5432"]
-        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-retries 10
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 22 }
+        with:
+          node-version: 22
       - run: npm ci && npm test
         working-directory: backend
-        env: { TEST_DATABASE_URL: "postgres://postgres:postgres@localhost:5433/ptp_simple_test" }
+        env:
+          TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5433/ptp_simple_test
 
   frontend:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 22 }
+        with:
+          node-version: 22
       - run: npm ci && npm test && npm run build
         working-directory: frontend
 
-  
   ml:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
-        with: { python-version: "3.12" }
+        with:
+          python-version: "3.12"
       - run: pip install -r requirements.txt
         working-directory: ml
       - run: python -m pytest -q
@@ -43,17 +52,72 @@ jobs:
         env:
           PYTHONPATH: .
 
-
-  deploy:                       # only on main, only if all tests passed
+  docker-demo:
     needs: [backend, frontend, ml]
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
-      - name: Trigger Render deploys
+      - uses: actions/checkout@v4
+      - name: Configure test secrets
         run: |
-          curl -fsS -X POST "${{ secrets.RENDER_DEPLOY_HOOK_APP }}"
-          curl -fsS -X POST "${{ secrets.RENDER_DEPLOY_HOOK_ML }}"
-      - name: Smoke test the live site
+          cat > .env <<'EOF'
+          POSTGRES_PASSWORD=ci-only-postgres-password
+          JWT_SECRET=ci-only-jwt-secret-at-least-32-characters
+          COOKIE_SECURE=false
+          APP_PORT=8080
+          EOF
+      - name: Build and start the complete stack
+        run: docker compose up --build -d
+      - name: Smoke test website, database, ML, image upload, and CSV report
+        shell: bash
         run: |
-          sleep 120
-          curl -fsS --retry 10 --retry-delay 15 "${{ secrets.LIVE_URL }}/api/health"
+          set -euo pipefail
+          for i in $(seq 1 240); do
+            if curl -fsS http://localhost:8080/api/health >/dev/null; then
+              break
+            fi
+            if [ "$i" -eq 240 ]; then
+              docker compose ps
+              docker compose logs --no-color
+              exit 1
+            fi
+            sleep 5
+          done
+
+          curl -fsS http://localhost:8080/ | grep -q 'id="root"'
+          curl -fsS http://localhost:8080/api/health | grep -q '"status":"ok"'
+          curl -fsS http://localhost:8080/api/recipes | jq -e '.items | length > 0' >/dev/null
+          curl -fsS http://localhost:8080/api/ingredients?q=tomato | jq -e '.items | length > 0' >/dev/null
+          curl -fsS -H 'Content-Type: application/json' -d '{"ingredients":["tomato"]}' http://localhost:8080/api/recommend | jq -e '.source == "ml" and (.items | length > 0)' >/dev/null
+          docker compose exec -T ml python -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8001/health').read().decode())"
+
+          # Authenticate as the seeded demo admin.
+          curl -fsS -c cookies.txt -H 'Content-Type: application/json' \
+            -d '{"email":"admin@passtheplate.app","password":"Admin#12345"}' \
+            http://localhost:8080/api/auth/login >/dev/null
+
+          # Upload a tiny valid PNG and verify that the returned recipe image is served.
+          printf '%s' 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j6ioAAAAASUVORK5CYII=' | base64 -d > tiny.png
+          created=$(curl -fsS -b cookies.txt -F 'title=CI Upload Test Recipe' -F 'cuisine=Test' -F 'diet=Vegetarian' -F 'minutes=5' -F $'ingredients=tomato\nonion' -F $'steps=Mix ingredients\nServe' -F 'image=@tiny.png;type=image/png' http://localhost:8080/api/recipes)
+          recipe_id=$(echo "$created" | jq -r '.id')
+          image_url=$(curl -fsS "http://localhost:8080/api/recipes/$recipe_id" | jq -r '.image')
+          test -n "$image_url" && test "$image_url" != "null"
+          curl -fsS "http://localhost:8080$image_url" -o downloaded.png
+          test -s downloaded.png
+
+          # Queue a report, wait for the background worker, and download the generated CSV.
+          curl -fsS -b cookies.txt -X POST http://localhost:8080/api/admin/report >/dev/null
+          report_url=""
+          for i in $(seq 1 60); do
+            report_url=$(curl -fsS -b cookies.txt http://localhost:8080/api/notifications | jq -r '.items[] | select(.text == "Your report is ready") | .link' | head -n 1 || true)
+            if [ -n "$report_url" ] && [ "$report_url" != "null" ]; then break; fi
+            sleep 2
+          done
+          test -n "$report_url" && test "$report_url" != "null"
+          curl -fsS "http://localhost:8080$report_url" -o report.csv
+          head -n 1 report.csv | grep -q 'title,cuisine,diet,rating,favorites'
+      - name: Show logs if the integration test fails
+        if: failure()
+        run: docker compose logs --no-color
+      - name: Stop the stack
+        if: always()
+        run: docker compose down -v
