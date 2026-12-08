@@ -86,6 +86,7 @@ jobs:
           curl -fsS http://localhost:8080/api/health | grep -q '"status":"ok"'
           curl -fsS http://localhost:8080/api/recipes | jq -e '.items | length > 0' >/dev/null
           curl -fsS http://localhost:8080/api/ingredients?q=tomato | jq -e '.items | length > 0' >/dev/null
+          curl -fsS -H 'Content-Type: application/json' -d '{"ingredients":["tomato"]}' http://localhost:8080/api/recommend | jq -e '.source == "ml" and (.items | length > 0)' >/dev/null
           docker compose exec -T ml python -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8001/health').read().decode())"
 
           # Authenticate as the seeded demo admin.
@@ -111,7 +112,8 @@ jobs:
             sleep 2
           done
           test -n "$report_url" && test "$report_url" != "null"
-          curl -fsS "http://localhost:8080$report_url" | head -n 1 | grep -q 'title,cuisine,diet,rating,favorites'
+          curl -fsS "http://localhost:8080$report_url" -o report.csv
+          head -n 1 report.csv | grep -q 'title,cuisine,diet,rating,favorites'
       - name: Show logs if the integration test fails
         if: failure()
         run: docker compose logs --no-color
